@@ -34,9 +34,19 @@ import {
   type SourceSelection,
 } from "@/lib/source-access";
 import { downloadSourceFolder } from "@/lib/source-download";
-import { bytes, sourcePath } from "@/lib/source-media";
-type Entry = { key: string; name: string; size: number };
-type Directory = { name: string; path: string };
+import { bytes, sourcePath, formatUploadDate } from "@/lib/source-media";
+type Entry = {
+  key: string;
+  name: string;
+  size: number;
+  modified?: string | null;
+};
+type Directory = {
+  name: string;
+  path: string;
+  modified?: string | null;
+  timestampKind?: "uploaded" | "created";
+};
 const button =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-xs text-white/65 hover:bg-white/5 disabled:opacity-30";
 export default function SourceMedia({
@@ -90,6 +100,26 @@ export default function SourceMedia({
         setFolders((p) => (next ? [...p, ...data.folders] : data.folders));
         setFiles((p) => (next ? [...p, ...data.files] : data.files));
         setCursor(data.cursor);
+        if (data.folders?.length) {
+          // Dates load independently, keeping the main file list responsive.
+          void fetch(
+            `/api/projects/${projectId}/source?dates=1&path=${encodeURIComponent(path)}`,
+          )
+            .then(async (response) => {
+              if (!response.ok) return null;
+              return response.json();
+            })
+            .then((result) => {
+              if (result && mounted.current && request === loadId.current)
+                setFolders((old) =>
+                  old.map((folder) => ({
+                    ...folder,
+                    ...result.folderDates[folder.path],
+                  })),
+                );
+            })
+            .catch(() => {});
+        }
       } catch (e) {
         if (request === loadId.current)
           setError(e instanceof Error ? e.message : "Could not load files");
@@ -142,7 +172,11 @@ export default function SourceMedia({
         const remaining = new Map(next.map((j) => [j.id, j]));
         for (const job of previous) {
           const after = remaining.get(job.id);
-          if (!after || (["done", "cancelled"].includes(after.status) && after.status !== job.status)) {
+          if (
+            !after ||
+            (["done", "cancelled"].includes(after.status) &&
+              after.status !== job.status)
+          ) {
             remembered.current.delete(job.id);
             await saveSourceAccess(key, job.id, null).catch(() => {});
           }
@@ -639,7 +673,20 @@ export default function SourceMedia({
               aria-label={`Open folder ${f.name}`}
             >
               <Folder size={18} className="text-amber-200/60 shrink-0" />
-              <span className="flex-1 truncate">{f.name}</span>
+              <span className="flex-1 min-w-0">
+                <span className="block truncate">{f.name}</span>
+                {formatUploadDate(f.modified) && (
+                  <time
+                    dateTime={f.modified!}
+                    className="block text-[10px] text-white/35 mt-1"
+                  >
+                    {f.timestampKind === "created"
+                      ? "Created"
+                      : "Latest upload"}{" "}
+                    · {formatUploadDate(f.modified)}
+                  </time>
+                )}
+              </span>
               <ChevronRight size={14} />
             </button>
             <button
@@ -674,8 +721,16 @@ export default function SourceMedia({
             className="flex items-center gap-3 px-4 py-3 border-t border-white/5 text-sm"
           >
             <File size={16} className="text-white/30" />
-            <span className="flex-1 min-w-0 truncate" title={f.name}>
-              {f.name}
+            <span className="flex-1 min-w-0" title={f.name}>
+              <span className="block truncate">{f.name}</span>
+              {formatUploadDate(f.modified) && (
+                <time
+                  dateTime={f.modified!}
+                  className="block text-[10px] text-white/35 mt-1"
+                >
+                  Uploaded · {formatUploadDate(f.modified)}
+                </time>
+              )}
             </span>
             <span className="text-xs text-white/30 shrink-0">
               {bytes(f.size)}

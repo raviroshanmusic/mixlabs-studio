@@ -98,6 +98,7 @@ Module._load = function (name, ...args) {
         },
       }),
     };
+  if (name === "@/lib/source-folder-dates") return {sourceFolderDates: async () => ({})};
   if (name === "@/lib/source-media")
     return require("../src/lib/source-media.ts");
   return load.call(this, name, ...args);

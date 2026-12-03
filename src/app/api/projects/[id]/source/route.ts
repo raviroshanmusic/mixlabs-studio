@@ -1,3 +1,4 @@
+import { sourceFolderDates } from "@/lib/source-folder-dates";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
@@ -81,6 +82,17 @@ export async function GET(
     const root = projectPrefix(id) + "source/";
     const path = sourcePath(req.nextUrl.searchParams.get("path") ?? "");
     const prefix = root + (path ? path + "/" : "");
+    if (req.nextUrl.searchParams.get("dates") === "1") {
+      const dates = await sourceFolderDates(prefix);
+      return NextResponse.json({
+        folderDates: Object.fromEntries(
+          Object.entries(dates).map(([key, value]) => [
+            key.slice(root.length, -1),
+            value,
+          ]),
+        ),
+      });
+    }
     const page = await b2.send(
       new ListObjectsV2Command({
         Bucket,
@@ -135,12 +147,18 @@ export async function POST(
     const body = await req.json();
     const prefix = projectPrefix(id) + "source/";
     if (body.action === "delete-folder") {
-      const {data: canEdit, error} = await a.db.rpc("can_edit_project", {pid: id});
-      if (error || !canEdit) return NextResponse.json({error: "Only project editors or owners can delete source folders"}, {status: 403});
+      const { data: canEdit, error } = await a.db.rpc("can_edit_project", {
+        pid: id,
+      });
+      if (error || !canEdit)
+        return NextResponse.json(
+          { error: "Only project editors or owners can delete source folders" },
+          { status: 403 },
+        );
       const folder = sourcePath(body.path);
       if (!folder) throw new Error("Select a source folder");
       await storageCleaner().sourceFolder(id, folder);
-      return NextResponse.json({ok: true});
+      return NextResponse.json({ ok: true });
     }
     if (body.action === "folder") {
       const path = sourcePath(body.path);
